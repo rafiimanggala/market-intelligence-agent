@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import time
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -341,11 +342,26 @@ class InsiderScanner:
                 for _, row in df.iterrows():
                     tx_type = str(row.get("Transaction Type", ""))
                     tx_code = str(row.get("Code", ""))
-                    shares = int(row.get("Shares", 0) or 0)
-                    price = float(row.get("Price", 0) or 0)
-                    value = float(row.get("Value", 0) or 0)
+
+                    # NaN-safe numeric extraction: pandas NaN passes
+                    # truthiness checks, so `val or 0` doesn't work.
+                    def _safe_float(v: object, default: float = 0.0) -> float:
+                        if v is None:
+                            return default
+                        try:
+                            f = float(v)
+                            return default if math.isnan(f) else f
+                        except (TypeError, ValueError):
+                            return default
+
+                    def _safe_int(v: object, default: int = 0) -> int:
+                        return int(_safe_float(v, float(default)))
+
+                    shares = _safe_int(row.get("Shares", 0))
+                    price = _safe_float(row.get("Price", 0))
+                    value = _safe_float(row.get("Value", 0))
                     tx_date = str(row.get("Date", filing_date_str) or filing_date_str)
-                    remaining = int(row.get("Remaining Shares", 0) or 0)
+                    remaining = _safe_int(row.get("Remaining Shares", 0))
 
                     if shares <= 0:
                         continue

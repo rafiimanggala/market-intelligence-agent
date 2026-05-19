@@ -172,7 +172,25 @@ def _extract_stats(
         return TradeStats()
 
     total_return = _safe_stat(stats.get("Total Return [%]"))
-    ann_return = _safe_stat(stats.get("Annualized Return [%]"))
+
+    # vectorbt labels the annualized return differently across versions
+    ann_return = _safe_stat(
+        stats.get("Annualized Return [%]")
+        or stats.get("Ann. Return [%]")
+    )
+    if ann_return is None and total_return is not None:
+        # Fallback: annualize from total return + series length
+        try:
+            start_idx = pf.wrapper.index[0]
+            end_idx = pf.wrapper.index[-1]
+            days = (end_idx - start_idx).days
+            if days > 0:
+                years = days / 365.25
+                ann_return = round(
+                    ((1 + total_return / 100) ** (1 / years) - 1) * 100, 4
+                )
+        except Exception:
+            pass  # leave as None
 
     # Sharpe: vectorbt may label differently across versions
     sharpe = _safe_stat(

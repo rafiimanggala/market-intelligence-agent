@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.models.base import Base, TimestampMixin
@@ -125,5 +124,5 @@ class AgentBriefing(TimestampMixin, Base):
         String(16), nullable=False, index=True
     )  # DAILY / WEEKLY / ON_DEMAND
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
-    top_picks: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    risk_alerts: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    top_picks: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    risk_alerts: Mapped[dict | None] = mapped_column(JSON, nullable=True)

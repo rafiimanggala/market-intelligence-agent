@@ -200,9 +200,11 @@ class WhaleTracker:
         return ConvictionLevel.LOW
 
     def _parse_holdings(
-        self, holdings_df: pd.DataFrame, total_value: float
+        self, holdings_df: pd.DataFrame | None, total_value: float
     ) -> list[Holding]:
         """Convert edgartools holdings DataFrame to Holding list."""
+        if holdings_df is None or holdings_df.empty:
+            return []
         results: list[Holding] = []
         for _, row in holdings_df.iterrows():
             ticker = str(row.get("Ticker", "") or "")
@@ -315,8 +317,8 @@ class WhaleTracker:
             entity = edgar.get_entity(cik)
             filings = entity.get_filings(form="13F-HR")
 
-            if len(filings) == 0:
-                logger.warning("No 13F filings found for %s (CIK %d)", fund_name, cik)
+            if filings is None or len(filings) == 0:
+                logger.warning("No 13F filings found for %s (CIK %d) — skipping", fund_name, cik)
                 return None
 
             latest = filings[0]
@@ -328,6 +330,13 @@ class WhaleTracker:
             total_holdings = int(tf.total_holdings or 0)
             report_period = str(tf.report_period or "")
             filing_date = str(latest.filing_date or "")
+
+            if holdings_df is None:
+                logger.warning(
+                    "No holdings data in 13F for %s (CIK %d) — skipping",
+                    fund_name, cik,
+                )
+                return None
 
             holdings = self._parse_holdings(holdings_df, total_value)
 
@@ -370,9 +379,15 @@ class WhaleTracker:
         """Fetch 13F data for all tracked funds. Sequential to respect rate limits."""
         results: list[FundSnapshot] = []
         for fund_name, cik, ticker in self._funds:
-            snap = await self.fetch_fund(fund_name, cik, ticker)
-            if snap is not None:
-                results.append(snap)
+            try:
+                snap = await self.fetch_fund(fund_name, cik, ticker)
+                if snap is not None:
+                    results.append(snap)
+            except Exception as exc:
+                logger.error(
+                    "Unexpected error fetching %s (CIK %d), continuing: %s",
+                    fund_name, cik, exc,
+                )
         return results
 
     async def get_new_positions(self) -> list[dict]:

@@ -98,12 +98,7 @@ async def lifespan(app: FastAPI):
     try:
         from backend.services.signal_aggregator import SignalAggregator
 
-        signal_aggregator = SignalAggregator(
-            whale_tracker=whale_tracker,
-            insider_scanner=insider_scanner,
-            factor_engine=factor_engine,
-            pattern_engine=pattern_engine,
-        )
+        signal_aggregator = SignalAggregator()
         logger.info("SignalAggregator initialized")
     except ImportError:
         logger.warning("SignalAggregator not yet available — signal routes will return 503")

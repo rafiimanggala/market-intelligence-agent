@@ -24,15 +24,45 @@ def _get_signal_aggregator(request: Request):
     return aggregator
 
 
+def _get_services(request: Request):
+    return (
+        getattr(request.app.state, "whale_tracker", None),
+        getattr(request.app.state, "insider_scanner", None),
+        getattr(request.app.state, "factor_engine", None),
+        getattr(request.app.state, "pattern_engine", None),
+    )
+
+
+async def _collect_data(request: Request) -> tuple[dict, dict, dict, dict]:
+    from backend.core.config import settings
+
+    wt, ins, fe, pe = _get_services(request)
+    whale_data = await wt.get_summary() if wt else {}
+    insider_data = await ins.get_summary() if ins else {}
+
+    factor_data = {}
+    if fe:
+        ranking = await fe.score_universe(settings.UNIVERSE_TICKERS[:10])
+        factor_data = await fe.summarize(ranking)
+
+    pattern_data = {}
+    if pe:
+        report = await pe.run_all_patterns("SPY")
+        pattern_data = await pe.summarize(report)
+
+    return whale_data, insider_data, factor_data, pattern_data
+
+
 @router.get("")
 async def get_all_signals(request: Request) -> dict:
     """All current signals ranked by composite score."""
     aggregator = _get_signal_aggregator(request)
     try:
-        signals = await aggregator.aggregate_signals()
+        whale_data, insider_data, factor_data, pattern_data = await _collect_data(request)
+        signals = aggregator.aggregate_signals(whale_data, insider_data, factor_data, pattern_data)
         return {
             "count": len(signals),
-            "signals": signals,
+            "signals": [s.__dict__ if hasattr(s, "__dict__") else s for s in signals],
         }
     except Exception as exc:
         logger.error("Failed to aggregate signals: %s", exc)
@@ -47,12 +77,14 @@ async def get_top_signals(
     """Top N highest conviction signals."""
     aggregator = _get_signal_aggregator(request)
     try:
-        signals = await aggregator.get_actionable_signals()
-        top = signals[:limit]
+        whale_data, insider_data, factor_data, pattern_data = await _collect_data(request)
+        signals = aggregator.aggregate_signals(whale_data, insider_data, factor_data, pattern_data)
+        actionable = [s for s in signals if s.action in ("BUY",)]
+        top = actionable[:limit]
         return {
             "limit": limit,
             "count": len(top),
-            "signals": top,
+            "signals": [s.__dict__ if hasattr(s, "__dict__") else s for s in top],
         }
     except Exception as exc:
         logger.error("Failed to get top signals: %s", exc)
@@ -64,32 +96,13 @@ async def get_signal_changes(request: Request) -> dict:
     """New and dropped signals since last run."""
     aggregator = _get_signal_aggregator(request)
     try:
-        current = await aggregator.aggregate_signals()
-        previous = getattr(request.app.state, "previous_signals", None)
-
-        current_tickers = {s.get("ticker") for s in current if s.get("ticker")}
-
-        new_signals: list[dict] = []
-        dropped_signals: list[dict] = []
-
-        if previous is not None:
-            previous_tickers = {s.get("ticker") for s in previous if s.get("ticker")}
-
-            new_signals = [
-                s for s in current if s.get("ticker") in (current_tickers - previous_tickers)
-            ]
-            dropped_signals = [
-                s for s in previous if s.get("ticker") in (previous_tickers - current_tickers)
-            ]
-
-        # Update previous for next comparison
-        request.app.state.previous_signals = current
+        whale_data, insider_data, factor_data, pattern_data = await _collect_data(request)
+        aggregator.aggregate_signals(whale_data, insider_data, factor_data, pattern_data)
+        changes = aggregator.detect_signal_changes()
 
         return {
-            "new_count": len(new_signals),
-            "dropped_count": len(dropped_signals),
-            "new_signals": new_signals,
-            "dropped_signals": dropped_signals,
+            "count": len(changes),
+            "changes": [c.__dict__ if hasattr(c, "__dict__") else c for c in changes],
         }
     except Exception as exc:
         logger.error("Failed to get signal changes: %s", exc)
@@ -103,9 +116,10 @@ async def get_signal_detail(request: Request, ticker: str) -> dict:
     ticker_upper = ticker.upper().strip()
 
     try:
-        signals = await aggregator.aggregate_signals()
+        whale_data, insider_data, factor_data, pattern_data = await _collect_data(request)
+        signals = aggregator.aggregate_signals(whale_data, insider_data, factor_data, pattern_data)
         match = next(
-            (s for s in signals if s.get("ticker") == ticker_upper),
+            (s for s in signals if s.ticker == ticker_upper),
             None,
         )
 
@@ -118,7 +132,7 @@ async def get_signal_detail(request: Request, ticker: str) -> dict:
 
         return {
             "ticker": ticker_upper,
-            "signal": match,
+            "signal": match.__dict__ if hasattr(match, "__dict__") else match,
         }
     except Exception as exc:
         logger.error("Failed to get signal for %s: %s", ticker, exc)
