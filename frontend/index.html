@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIA | Market Intelligence Agent</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: { main: '#0b0e11', panel: '#12161c', card: '#181d25', hover: '#1e2530' },
+                        border: { DEFAULT: '#1e2530', hover: '#2a3240' },
+                        txt: { primary: '#e2e8f0', secondary: '#8b95a5', muted: '#4a5568' },
+                        bull: { DEFAULT: '#10b981', dim: 'rgba(16,185,129,0.12)', glow: 'rgba(16,185,129,0.25)' },
+                        bear: { DEFAULT: '#ef4444', dim: 'rgba(239,68,68,0.12)', glow: 'rgba(239,68,68,0.25)' },
+                        warn: { DEFAULT: '#f59e0b', dim: 'rgba(245,158,11,0.12)' },
+                        info: { DEFAULT: '#3b82f6', dim: 'rgba(59,130,246,0.12)' },
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    borderRadius: {
+                        DEFAULT: '8px',
+                    },
+                },
+            },
+        }
+    </script>
+    <style>
+        [x-cloak] { display: none !important; }
+        html, body { background: #0b0e11; font-family: 'Inter', system-ui, sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #12161c; }
+        ::-webkit-scrollbar-thumb { background: #2a3240; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #3a4555; }
+
+        @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        .pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+
+        @keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-up { animation: fade-up 0.3s ease-out; }
+
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        .skeleton {
+            background: linear-gradient(90deg, #181d25 25%, #1e2530 50%, #181d25 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s ease-in-out infinite;
+            border-radius: 4px;
+        }
+
+        @keyframes spin-loader { to { transform: rotate(360deg); } }
+        .loader { border: 2px solid #1e2530; border-top-color: #10b981; border-radius: 50%; width: 20px; height: 20px; animation: spin-loader 0.6s linear infinite; }
+
+        .tab-active { color: #10b981; border-color: #10b981; }
+        .tab-inactive { color: #8b95a5; border-color: transparent; }
+        .tab-inactive:hover { color: #e2e8f0; }
+
+        .row-hover { transition: background-color 150ms ease; }
+        .row-hover:hover { background-color: #1e2530; }
+
+        .sort-icon { opacity: 0.3; transition: opacity 150ms; }
+        .sort-active { opacity: 1; }
+
+        @media (max-width: 768px) {
+            .mobile-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 50; }
+            .main-scroll { padding-bottom: 72px; }
+        }
+    </style>
+</head>
+<body class="text-txt-primary min-h-screen" x-data="mia()" x-init="init()" x-cloak>
+
+    <!-- ==================== LOADING SCREEN ==================== -->
+    <div x-show="!ready" x-transition.opacity.duration.300ms
+         class="fixed inset-0 z-[999] bg-bg-main flex flex-col items-center justify-center gap-4">
+        <div class="text-2xl font-bold tracking-[4px] text-bull font-sans">MIA</div>
+        <div class="text-xs text-txt-muted tracking-widest uppercase">Market Intelligence Agent</div>
+        <div class="loader mt-4"></div>
+    </div>
+
+    <!-- ==================== MAIN APP ==================== -->
+    <div x-show="ready" x-transition.opacity.duration.300ms class="flex flex-col min-h-screen">
+
+        <!-- ========== TOP NAV ========== -->
+        <nav class="h-12 bg-bg-panel border-b border-border flex items-center px-4 md:px-6 gap-4 shrink-0 sticky top-0 z-40">
+            <div class="flex items-center gap-2 mr-4">
+                <div class="w-2 h-2 rounded-full bg-bull pulse-dot"></div>
+                <span class="text-base font-bold text-bull tracking-wider">MIA</span>
+                <span class="text-xs text-txt-muted hidden sm:inline">v0.1</span>
+            </div>
+
+            <!-- Desktop Tabs -->
+            <div class="hidden md:flex items-center gap-1">
+                <template x-for="tab in tabs" :key="tab.id">
+                    <button @click="switchTab(tab.id)"
+                            :class="activeTab === tab.id ? 'tab-active' : 'tab-inactive'"
+                            class="px-3 py-3 text-sm font-medium border-b-2 transition-colors duration-200 whitespace-nowrap"
+                            x-text="tab.label"></button>
+                </template>
+            </div>
+
+            <div class="flex-1"></div>
+
+            <!-- Status indicators -->
+            <div class="flex items-center gap-3">
+                <div class="hidden sm:flex items-center gap-2 text-xs text-txt-muted">
+                    <span x-text="lastRefresh ? 'Updated ' + timeAgo(lastRefresh) : 'Loading...'"></span>
+                </div>
+                <button @click="refreshAll()" class="p-1.5 rounded hover:bg-bg-hover transition-colors duration-150" title="Refresh">
+                    <svg class="w-4 h-4 text-txt-secondary" :class="refreshing && 'animate-spin'" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                </button>
+            </div>
+        </nav>
+
+        <!-- ========== MOBILE NAV ========== -->
+        <div class="md:hidden mobile-nav bg-bg-panel border-t border-border flex items-center justify-around px-2 py-2">
+            <template x-for="tab in tabs" :key="tab.id">
+                <button @click="switchTab(tab.id)"
+                        :class="activeTab === tab.id ? 'text-bull' : 'text-txt-muted'"
+                        class="flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-medium transition-colors duration-150">
+                    <span x-text="tab.icon" class="text-base"></span>
+                    <span x-text="tab.short"></span>
+                </button>
+            </template>
+        </div>
+
+        <!-- ========== CONTENT ========== -->
+        <main class="flex-1 p-4 md:p-6 main-scroll max-w-[1440px] mx-auto w-full">
+
+            <!-- ==================== TAB 1: DASHBOARD ==================== -->
+            <div x-show="activeTab === 'dashboard'" x-transition:enter="fade-up" class="space-y-6">
+
+                <!-- Stat Cards -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-bg-card border border-border rounded p-4">
+                        <div class="text-xs text-txt-muted uppercase tracking-wide mb-2">Total Signals</div>
+                        <template x-if="loading.signals">
+                            <div class="skeleton h-8 w-16"></div>
+                        </template>
+                        <template x-if="!loading.signals">
+                            <div class="text-2xl font-bold font-mono" x-text="signals.length || 0"></div>
+                        </template>
+                    </div>
+                    <div class="bg-bg-card border border-border rounded p-4">
+                        <div class="text-xs text-txt-muted uppercase tracking-wide mb-2">High Conviction</div>
+                        <template x-if="loading.signals">
+                            <div class="skeleton h-8 w-16"></div>
+                        </template>
+                        <template x-if="!loading.signals">
+                            <div class="text-2xl font-bold font-mono text-bull" x-text="signals.filter(s => s.conviction === 'HIGH').length || 0"></div>
+                        </template>
+                    </div>
+                    <div class="bg-bg-card border border-border rounded p-4">
+                        <div class="text-xs text-txt-muted uppercase tracking-wide mb-2">Whale Consensus</div>
+                        <template x-if="loading.whaleConsensus">
+                            <div class="skeleton h-8 w-16"></div>
+                        </template>
+                        <template x-if="!loading.whaleConsensus">
+                            <div class="text-2xl font-bold font-mono" x-text="whaleConsensus.length || 0"></div>
+                        </template>
+                    </div>
+                    <div class="bg-bg-card border border-border rounded p-4">
+                        <div class="text-xs text-txt-muted uppercase tracking-wide mb-2">Insider Clusters</div>
+                        <template x-if="loading.insiderClusters">
+                            <div class="skeleton h-8 w-16"></div>
+                        </template>
+                        <template x-if="!loading.insiderClusters">
+                            <div class="text-2xl font-bold font-mono text-warn" x-text="insiderClusters.length || 0"></div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Signal Rankings Table -->
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border flex items-center justify-between">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Signal Rankings</h2>
+                        <span class="text-xs text-txt-muted" x-text="signals.length + ' signals'"></span>
+                    </div>
+
+                    <!-- Loading skeleton -->
+                    <template x-if="loading.signals">
+                        <div class="p-4 space-y-3">
+                            <template x-for="i in 8" :key="i">
+                                <div class="skeleton h-10 w-full"></div>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- Empty state -->
+                    <template x-if="!loading.signals && signals.length === 0">
+                        <div class="px-4 py-12 text-center">
+                            <div class="text-txt-muted text-sm">No signals yet. Agent is collecting data...</div>
+                            <div class="text-txt-muted text-xs mt-1">Signals appear after the first data refresh cycle.</div>
+                        </div>
+                    </template>
+
+                    <!-- Table -->
+                    <template x-if="!loading.signals && signals.length > 0">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                        <th class="px-4 py-2 text-left font-medium">Ticker</th>
+                                        <th class="px-4 py-2 text-left font-medium hidden sm:table-cell">Type</th>
+                                        <th class="px-4 py-2 text-right font-medium">Composite</th>
+                                        <th class="px-4 py-2 text-right font-medium hidden md:table-cell">Whale</th>
+                                        <th class="px-4 py-2 text-right font-medium hidden md:table-cell">Insider</th>
+                                        <th class="px-4 py-2 text-right font-medium hidden lg:table-cell">Factor</th>
+                                        <th class="px-4 py-2 text-right font-medium hidden lg:table-cell">Pattern</th>
+                                        <th class="px-4 py-2 text-center font-medium">Conviction</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(sig, idx) in signals" :key="sig.ticker + '-' + idx">
+                                        <tr>
+                                            <!-- Main row -->
+                                            <td colspan="8" class="p-0">
+                                                <div @click="sig._expanded = !sig._expanded"
+                                                     class="grid grid-cols-[1fr_auto] sm:grid-cols-[80px_60px_1fr_1fr_1fr_1fr_1fr_100px] items-center px-4 py-2.5 row-hover cursor-pointer border-b border-border/50">
+                                                    <!-- Ticker -->
+                                                    <div class="font-mono font-semibold text-txt-primary" x-text="sig.ticker"></div>
+                                                    <!-- Type (desktop) -->
+                                                    <div class="hidden sm:block">
+                                                        <span :class="sig.signal_type === 'BUY' ? 'text-bull bg-bull-dim' : sig.signal_type === 'SELL' ? 'text-bear bg-bear-dim' : 'text-txt-muted bg-bg-hover'"
+                                                              class="text-xs font-medium px-2 py-0.5 rounded"
+                                                              x-text="sig.signal_type"></span>
+                                                    </div>
+                                                    <!-- Composite -->
+                                                    <div class="text-right font-mono font-semibold" :class="sig.composite_score >= 70 ? 'text-bull' : sig.composite_score >= 40 ? 'text-warn' : 'text-txt-secondary'" x-text="fmtScore(sig.composite_score)"></div>
+                                                    <!-- Sub-scores (desktop) -->
+                                                    <div class="hidden md:block text-right font-mono text-txt-secondary text-xs" x-text="fmtScore(sig.whale_score)"></div>
+                                                    <div class="hidden md:block text-right font-mono text-txt-secondary text-xs" x-text="fmtScore(sig.insider_score)"></div>
+                                                    <div class="hidden lg:block text-right font-mono text-txt-secondary text-xs" x-text="fmtScore(sig.factor_score)"></div>
+                                                    <div class="hidden lg:block text-right font-mono text-txt-secondary text-xs" x-text="fmtScore(sig.pattern_score)"></div>
+                                                    <!-- Conviction -->
+                                                    <div class="text-center sm:text-center">
+                                                        <span :class="convictionClass(sig.conviction)"
+                                                              class="text-xs font-semibold px-2 py-0.5 rounded"
+                                                              x-text="sig.conviction"></span>
+                                                    </div>
+                                                </div>
+                                                <!-- Expanded reasoning -->
+                                                <div x-show="sig._expanded" x-transition:enter="transition ease-out duration-200"
+                                                     x-transition:enter-start="opacity-0 -translate-y-1"
+                                                     x-transition:enter-end="opacity-100 translate-y-0"
+                                                     class="px-4 py-3 bg-bg-main border-b border-border/50">
+                                                    <div class="flex items-center gap-2 mb-2">
+                                                        <span class="text-xs text-txt-muted uppercase tracking-wide">AI Reasoning</span>
+                                                        <span :class="sig.signal_type === 'BUY' ? 'text-bull bg-bull-dim' : sig.signal_type === 'SELL' ? 'text-bear bg-bear-dim' : 'text-txt-muted bg-bg-hover'"
+                                                              class="sm:hidden text-xs font-medium px-2 py-0.5 rounded"
+                                                              x-text="sig.signal_type"></span>
+                                                    </div>
+                                                    <div class="text-sm text-txt-secondary leading-relaxed max-w-3xl" x-text="sig.ai_reasoning || 'No reasoning available yet.'"></div>
+                                                    <!-- Mobile sub-scores -->
+                                                    <div class="mt-3 grid grid-cols-2 gap-2 md:hidden text-xs">
+                                                        <div class="flex justify-between"><span class="text-txt-muted">Whale</span><span class="font-mono" x-text="fmtScore(sig.whale_score)"></span></div>
+                                                        <div class="flex justify-between"><span class="text-txt-muted">Insider</span><span class="font-mono" x-text="fmtScore(sig.insider_score)"></span></div>
+                                                        <div class="flex justify-between"><span class="text-txt-muted">Factor</span><span class="font-mono" x-text="fmtScore(sig.factor_score)"></span></div>
+                                                        <div class="flex justify-between"><span class="text-txt-muted">Pattern</span><span class="font-mono" x-text="fmtScore(sig.pattern_score)"></span></div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- ==================== TAB 2: WHALE TRACKER ==================== -->
+            <div x-show="activeTab === 'whales'" x-transition:enter="fade-up" class="space-y-6">
+
+                <!-- Fund selector + Accumulation Alerts -->
+                <div class="flex flex-col sm:flex-row gap-4">
+                    <div class="flex-1 bg-bg-card border border-border rounded p-4">
+                        <label class="text-xs text-txt-muted uppercase tracking-wide block mb-2">Select Fund</label>
+                        <select x-model="selectedFund" @change="fetchWhaleHoldings()"
+                                class="w-full bg-bg-main border border-border rounded px-3 py-2 text-sm text-txt-primary focus:outline-none focus:border-bull transition-colors duration-150">
+                            <option value="">All Funds</option>
+                            <template x-for="fund in funds" :key="fund">
+                                <option :value="fund" x-text="fund"></option>
+                            </template>
+                        </select>
+                    </div>
+                    <div class="flex-1 bg-bg-card border border-border rounded p-4">
+                        <div class="text-xs text-txt-muted uppercase tracking-wide mb-2">Accumulation Alerts</div>
+                        <template x-if="loading.whales">
+                            <div class="skeleton h-6 w-32"></div>
+                        </template>
+                        <template x-if="!loading.whales">
+                            <div class="text-lg font-bold font-mono text-bull" x-text="accumulationAlerts.length + ' active'"></div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Holdings Table -->
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border flex items-center justify-between">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Holdings</h2>
+                        <span class="text-xs text-txt-muted" x-text="(selectedFund || 'All Funds') + ' - ' + whaleHoldings.length + ' positions'"></span>
+                    </div>
+
+                    <template x-if="loading.whales">
+                        <div class="p-4 space-y-3">
+                            <template x-for="i in 6" :key="i"><div class="skeleton h-10 w-full"></div></template>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading.whales && whaleHoldings.length === 0">
+                        <div class="px-4 py-12 text-center text-txt-muted text-sm">No holdings data available yet.</div>
+                    </template>
+
+                    <template x-if="!loading.whales && whaleHoldings.length > 0">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                        <th class="px-4 py-2 text-left font-medium">Ticker</th>
+                                        <th class="px-4 py-2 text-left font-medium hidden lg:table-cell">Fund</th>
+                                        <th class="px-4 py-2 text-right font-medium">Shares</th>
+                                        <th class="px-4 py-2 text-right font-medium">Value</th>
+                                        <th class="px-4 py-2 text-right font-medium hidden md:table-cell">% Portfolio</th>
+                                        <th class="px-4 py-2 text-center font-medium">Action</th>
+                                        <th class="px-4 py-2 text-center font-medium hidden sm:table-cell">Quarter</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(h, idx) in whaleHoldings" :key="idx">
+                                        <tr class="border-b border-border/50 row-hover">
+                                            <td class="px-4 py-2.5 font-mono font-semibold" x-text="h.ticker"></td>
+                                            <td class="px-4 py-2.5 text-txt-secondary text-xs hidden lg:table-cell" x-text="h.fund_name"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" x-text="fmtNum(h.shares)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" x-text="fmtUSD(h.value)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs hidden md:table-cell" x-text="h.pct_of_portfolio ? h.pct_of_portfolio.toFixed(1) + '%' : '-'"></td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span :class="actionClass(h.action)" class="text-xs font-semibold px-2 py-0.5 rounded" x-text="h.action"></span>
+                                            </td>
+                                            <td class="px-4 py-2.5 text-center text-xs text-txt-muted hidden sm:table-cell" x-text="h.quarter"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Consensus Section -->
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Whale Consensus (3+ Funds)</h2>
+                    </div>
+
+                    <template x-if="loading.whaleConsensus">
+                        <div class="p-4 space-y-3">
+                            <template x-for="i in 4" :key="i"><div class="skeleton h-10 w-full"></div></template>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading.whaleConsensus && whaleConsensus.length === 0">
+                        <div class="px-4 py-8 text-center text-txt-muted text-sm">No consensus picks found.</div>
+                    </template>
+
+                    <template x-if="!loading.whaleConsensus && whaleConsensus.length > 0">
+                        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 p-4">
+                            <template x-for="c in whaleConsensus" :key="c.ticker">
+                                <div class="bg-bg-main border border-border rounded p-3 text-center hover:border-bull/40 transition-colors duration-200">
+                                    <div class="font-mono font-bold text-base" x-text="c.ticker"></div>
+                                    <div class="mt-1">
+                                        <span class="text-xs font-semibold text-bull bg-bull-dim px-2 py-0.5 rounded" x-text="c.fund_count + ' funds'"></span>
+                                    </div>
+                                    <div class="text-xs text-txt-muted mt-1" x-text="fmtUSD(c.total_value)"></div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Accumulation Alerts -->
+                <template x-if="accumulationAlerts.length > 0">
+                    <div class="bg-bg-card border border-bull/20 rounded overflow-hidden">
+                        <div class="px-4 py-3 border-b border-bull/20 bg-bull-dim">
+                            <h2 class="text-sm font-semibold uppercase tracking-wide text-bull">Accumulation Alerts (>20% Increase)</h2>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                        <th class="px-4 py-2 text-left font-medium">Ticker</th>
+                                        <th class="px-4 py-2 text-left font-medium">Fund</th>
+                                        <th class="px-4 py-2 text-right font-medium">Shares</th>
+                                        <th class="px-4 py-2 text-right font-medium">Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(a, idx) in accumulationAlerts" :key="idx">
+                                        <tr class="border-b border-border/50 row-hover">
+                                            <td class="px-4 py-2.5 font-mono font-semibold" x-text="a.ticker"></td>
+                                            <td class="px-4 py-2.5 text-txt-secondary text-xs" x-text="a.fund_name"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs text-bull" x-text="fmtNum(a.shares)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" x-text="fmtUSD(a.value)"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <!-- ==================== TAB 3: INSIDER ACTIVITY ==================== -->
+            <div x-show="activeTab === 'insiders'" x-transition:enter="fade-up" class="space-y-6">
+
+                <!-- Cluster Buying Section -->
+                <template x-if="insiderClusters.length > 0">
+                    <div class="bg-bg-card border border-warn/20 rounded overflow-hidden">
+                        <div class="px-4 py-3 border-b border-warn/20 bg-warn-dim">
+                            <h2 class="text-sm font-semibold uppercase tracking-wide text-warn">Cluster Buying Detected</h2>
+                            <div class="text-xs text-txt-muted mt-0.5">Multiple insiders buying within a short window</div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                        <th class="px-4 py-2 text-left font-medium">Ticker</th>
+                                        <th class="px-4 py-2 text-left font-medium">Insiders</th>
+                                        <th class="px-4 py-2 text-right font-medium">Total Value</th>
+                                        <th class="px-4 py-2 text-center font-medium">Strength</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(cl, idx) in insiderClusters" :key="idx">
+                                        <tr class="border-b border-border/50 row-hover">
+                                            <td class="px-4 py-2.5 font-mono font-semibold" x-text="cl.ticker"></td>
+                                            <td class="px-4 py-2.5 text-txt-secondary text-xs" x-text="cl.insider_count + ' insiders'"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" x-text="fmtUSD(cl.total_value)"></td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span :class="strengthClass(cl.signal_strength)" class="text-xs font-semibold px-2 py-0.5 rounded" x-text="strengthLabel(cl.signal_strength)"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- Recent Transactions -->
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border flex items-center justify-between">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Recent Insider Transactions</h2>
+                        <span class="text-xs text-txt-muted" x-text="insiders.length + ' transactions'"></span>
+                    </div>
+
+                    <template x-if="loading.insiders">
+                        <div class="p-4 space-y-3">
+                            <template x-for="i in 8" :key="i"><div class="skeleton h-10 w-full"></div></template>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading.insiders && insiders.length === 0">
+                        <div class="px-4 py-12 text-center text-txt-muted text-sm">No insider transactions tracked yet.</div>
+                    </template>
+
+                    <template x-if="!loading.insiders && insiders.length > 0">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                        <th class="px-4 py-2 text-left font-medium">Date</th>
+                                        <th class="px-4 py-2 text-left font-medium">Ticker</th>
+                                        <th class="px-4 py-2 text-left font-medium hidden md:table-cell">Insider</th>
+                                        <th class="px-4 py-2 text-left font-medium hidden lg:table-cell">Title</th>
+                                        <th class="px-4 py-2 text-center font-medium">Type</th>
+                                        <th class="px-4 py-2 text-right font-medium">Shares</th>
+                                        <th class="px-4 py-2 text-right font-medium">Value</th>
+                                        <th class="px-4 py-2 text-center font-medium">Signal</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(tx, idx) in insiders" :key="idx">
+                                        <tr class="border-b border-border/50 row-hover" :class="tx.is_cluster && 'bg-warn-dim/30'">
+                                            <td class="px-4 py-2.5 text-xs text-txt-muted whitespace-nowrap" x-text="fmtDate(tx.filed_at)"></td>
+                                            <td class="px-4 py-2.5 font-mono font-semibold" x-text="tx.ticker"></td>
+                                            <td class="px-4 py-2.5 text-txt-secondary text-xs hidden md:table-cell truncate max-w-[160px]" x-text="tx.insider_name"></td>
+                                            <td class="px-4 py-2.5 text-txt-muted text-xs hidden lg:table-cell truncate max-w-[140px]" x-text="tx.insider_title || '-'"></td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span :class="tx.transaction_type === 'BUY' ? 'text-bull bg-bull-dim' : 'text-bear bg-bear-dim'"
+                                                      class="text-xs font-semibold px-2 py-0.5 rounded"
+                                                      x-text="tx.transaction_type"></span>
+                                            </td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" x-text="fmtNum(tx.shares)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" x-text="fmtUSD(tx.value)"></td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span :class="strengthClass(tx.signal_strength)" class="text-xs font-semibold px-2 py-0.5 rounded" x-text="strengthLabel(tx.signal_strength)"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- ==================== TAB 4: FACTOR SCORES ==================== -->
+            <div x-show="activeTab === 'factors'" x-transition:enter="fade-up" class="space-y-6">
+
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border flex items-center justify-between">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Multi-Factor Universe</h2>
+                        <div class="flex items-center gap-3">
+                            <label class="flex items-center gap-2 text-xs text-txt-muted cursor-pointer">
+                                <input type="checkbox" x-model="factorTopOnly" @change="fetchFactors()"
+                                       class="w-3.5 h-3.5 rounded border-border bg-bg-main text-bull focus:ring-0 focus:ring-offset-0 accent-[#10b981]">
+                                <span>Top quintile only</span>
+                            </label>
+                            <span class="text-xs text-txt-muted" x-text="factors.length + ' stocks'"></span>
+                        </div>
+                    </div>
+
+                    <template x-if="loading.factors">
+                        <div class="p-4 space-y-3">
+                            <template x-for="i in 10" :key="i"><div class="skeleton h-10 w-full"></div></template>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading.factors && factors.length === 0">
+                        <div class="px-4 py-12 text-center text-txt-muted text-sm">No factor scores computed yet.</div>
+                    </template>
+
+                    <template x-if="!loading.factors && factors.length > 0">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                        <th @click="sortFactors('ticker')" class="px-4 py-2 text-left font-medium cursor-pointer select-none hover:text-txt-primary transition-colors duration-150">
+                                            <span class="flex items-center gap-1">Ticker <span class="sort-icon" :class="factorSort.key === 'ticker' && 'sort-active'" x-text="factorSort.key === 'ticker' ? (factorSort.asc ? '&#9650;' : '&#9660;') : '&#9650;'"></span></span>
+                                        </th>
+                                        <th @click="sortFactors('value_score')" class="px-4 py-2 text-right font-medium cursor-pointer select-none hover:text-txt-primary transition-colors duration-150">
+                                            <span class="flex items-center justify-end gap-1">Value <span class="sort-icon" :class="factorSort.key === 'value_score' && 'sort-active'" x-text="factorSort.key === 'value_score' ? (factorSort.asc ? '&#9650;' : '&#9660;') : '&#9650;'"></span></span>
+                                        </th>
+                                        <th @click="sortFactors('momentum_score')" class="px-4 py-2 text-right font-medium cursor-pointer select-none hover:text-txt-primary transition-colors duration-150">
+                                            <span class="flex items-center justify-end gap-1">Momentum <span class="sort-icon" :class="factorSort.key === 'momentum_score' && 'sort-active'" x-text="factorSort.key === 'momentum_score' ? (factorSort.asc ? '&#9650;' : '&#9660;') : '&#9650;'"></span></span>
+                                        </th>
+                                        <th @click="sortFactors('quality_score')" class="px-4 py-2 text-right font-medium cursor-pointer select-none hover:text-txt-primary transition-colors duration-150">
+                                            <span class="flex items-center justify-end gap-1">Quality <span class="sort-icon" :class="factorSort.key === 'quality_score' && 'sort-active'" x-text="factorSort.key === 'quality_score' ? (factorSort.asc ? '&#9650;' : '&#9660;') : '&#9650;'"></span></span>
+                                        </th>
+                                        <th @click="sortFactors('composite_score')" class="px-4 py-2 text-right font-medium cursor-pointer select-none hover:text-txt-primary transition-colors duration-150">
+                                            <span class="flex items-center justify-end gap-1">Composite <span class="sort-icon" :class="factorSort.key === 'composite_score' && 'sort-active'" x-text="factorSort.key === 'composite_score' ? (factorSort.asc ? '&#9650;' : '&#9660;') : '&#9650;'"></span></span>
+                                        </th>
+                                        <th @click="sortFactors('quintile')" class="px-4 py-2 text-center font-medium cursor-pointer select-none hover:text-txt-primary transition-colors duration-150">
+                                            <span class="flex items-center justify-center gap-1">Quintile <span class="sort-icon" :class="factorSort.key === 'quintile' && 'sort-active'" x-text="factorSort.key === 'quintile' ? (factorSort.asc ? '&#9650;' : '&#9660;') : '&#9650;'"></span></span>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(f, idx) in sortedFactors" :key="f.ticker + '-' + idx">
+                                        <tr class="border-b border-border/50 row-hover" :class="f.quintile === 5 && 'bg-bull-dim/20'">
+                                            <td class="px-4 py-2.5 font-mono font-semibold" x-text="f.ticker"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" :class="scoreColor(f.value_score)" x-text="fmtScore(f.value_score)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" :class="scoreColor(f.momentum_score)" x-text="fmtScore(f.momentum_score)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs" :class="scoreColor(f.quality_score)" x-text="fmtScore(f.quality_score)"></td>
+                                            <td class="px-4 py-2.5 text-right font-mono text-xs font-semibold" :class="scoreColor(f.composite_score)" x-text="fmtScore(f.composite_score)"></td>
+                                            <td class="px-4 py-2.5 text-center">
+                                                <span :class="quintileClass(f.quintile)" class="text-xs font-bold px-2.5 py-0.5 rounded font-mono" x-text="'Q' + f.quintile"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Quintile Legend -->
+                <div class="flex flex-wrap items-center gap-3 px-1">
+                    <span class="text-xs text-txt-muted">Quintiles:</span>
+                    <span class="text-xs font-semibold text-bull bg-bull-dim px-2 py-0.5 rounded">Q5 Best</span>
+                    <span class="text-xs font-semibold text-[#84cc16] bg-[rgba(132,204,22,0.12)] px-2 py-0.5 rounded">Q4</span>
+                    <span class="text-xs font-semibold text-txt-muted bg-bg-hover px-2 py-0.5 rounded">Q3</span>
+                    <span class="text-xs font-semibold text-warn bg-warn-dim px-2 py-0.5 rounded">Q2</span>
+                    <span class="text-xs font-semibold text-bear bg-bear-dim px-2 py-0.5 rounded">Q1 Worst</span>
+                </div>
+            </div>
+
+            <!-- ==================== TAB 5: AI BRIEFING ==================== -->
+            <div x-show="activeTab === 'briefing'" x-transition:enter="fade-up" class="space-y-6">
+
+                <!-- Analyze Stock -->
+                <div class="bg-bg-card border border-border rounded p-4">
+                    <div class="flex flex-col sm:flex-row gap-3">
+                        <div class="flex-1">
+                            <label class="text-xs text-txt-muted uppercase tracking-wide block mb-2">Analyze Stock</label>
+                            <div class="flex gap-2">
+                                <input x-model="analysisTicker" @keydown.enter="analyzeStock()"
+                                       placeholder="Enter ticker (e.g. AAPL)"
+                                       class="flex-1 bg-bg-main border border-border rounded px-3 py-2 text-sm text-txt-primary font-mono uppercase placeholder:text-txt-muted placeholder:normal-case focus:outline-none focus:border-bull transition-colors duration-150">
+                                <button @click="analyzeStock()" :disabled="!analysisTicker || loading.analysis"
+                                        class="bg-bull text-bg-main px-4 py-2 rounded text-sm font-semibold hover:bg-bull/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 flex items-center gap-2 whitespace-nowrap">
+                                    <template x-if="loading.analysis"><div class="loader !w-4 !h-4 !border-bg-main/30 !border-t-bg-main"></div></template>
+                                    <span>Analyze</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Analysis Result -->
+                    <template x-if="analysisResult">
+                        <div class="mt-4 p-4 bg-bg-main border border-border rounded">
+                            <div class="flex items-center gap-2 mb-2">
+                                <span class="font-mono font-bold" x-text="analysisResult.ticker"></span>
+                                <span :class="analysisResult.signal === 'BUY' ? 'text-bull bg-bull-dim' : analysisResult.signal === 'SELL' ? 'text-bear bg-bear-dim' : 'text-txt-muted bg-bg-hover'"
+                                      class="text-xs font-semibold px-2 py-0.5 rounded"
+                                      x-text="analysisResult.signal"></span>
+                            </div>
+                            <div class="text-sm text-txt-secondary leading-relaxed" x-text="analysisResult.reasoning"></div>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Daily Briefing -->
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border flex items-center justify-between">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Daily Intelligence Brief</h2>
+                        <button @click="fetchBriefing()" class="text-xs text-txt-muted hover:text-txt-primary transition-colors duration-150">Refresh</button>
+                    </div>
+
+                    <template x-if="loading.briefing">
+                        <div class="p-4 space-y-3">
+                            <div class="skeleton h-4 w-3/4"></div>
+                            <div class="skeleton h-4 w-full"></div>
+                            <div class="skeleton h-4 w-5/6"></div>
+                            <div class="skeleton h-4 w-2/3 mt-4"></div>
+                            <div class="skeleton h-4 w-full"></div>
+                            <div class="skeleton h-4 w-4/5"></div>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading.briefing && !briefing">
+                        <div class="px-4 py-12 text-center text-txt-muted text-sm">No briefing generated yet. Check back after the first analysis cycle.</div>
+                    </template>
+
+                    <template x-if="!loading.briefing && briefing">
+                        <div class="p-4">
+                            <div class="prose-invert text-sm text-txt-secondary leading-relaxed max-w-none briefing-content" x-html="renderBriefing(briefing.content)"></div>
+
+                            <!-- Top Picks -->
+                            <template x-if="briefing.top_picks && briefing.top_picks.length > 0">
+                                <div class="mt-6">
+                                    <h3 class="text-xs text-txt-muted uppercase tracking-wide mb-3">Top Picks</h3>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                        <template x-for="pick in briefing.top_picks" :key="pick.ticker">
+                                            <div class="bg-bg-main border border-border rounded p-3">
+                                                <div class="flex items-center justify-between mb-2">
+                                                    <span class="font-mono font-bold" x-text="pick.ticker"></span>
+                                                    <span :class="convictionClass(pick.conviction)" class="text-xs font-semibold px-2 py-0.5 rounded" x-text="pick.conviction"></span>
+                                                </div>
+                                                <div class="text-xs text-txt-secondary leading-relaxed" x-text="pick.reasoning"></div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Risk Alerts -->
+                            <template x-if="briefing.risk_alerts && briefing.risk_alerts.length > 0">
+                                <div class="mt-6">
+                                    <h3 class="text-xs text-txt-muted uppercase tracking-wide mb-3">Risk Alerts</h3>
+                                    <div class="space-y-2">
+                                        <template x-for="(alert, idx) in briefing.risk_alerts" :key="idx">
+                                            <div class="flex items-start gap-3 p-3 bg-bear-dim/30 border border-bear/10 rounded">
+                                                <span class="text-bear text-xs font-bold mt-0.5 shrink-0">!!</span>
+                                                <div class="text-sm text-txt-secondary" x-text="alert"></div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Performance Tracker -->
+                <div class="bg-bg-card border border-border rounded overflow-hidden">
+                    <div class="px-4 py-3 border-b border-border">
+                        <h2 class="text-sm font-semibold uppercase tracking-wide">Agent Performance</h2>
+                    </div>
+
+                    <template x-if="loading.performance">
+                        <div class="p-4 space-y-3">
+                            <div class="skeleton h-20 w-full"></div>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading.performance && !performance">
+                        <div class="px-4 py-8 text-center text-txt-muted text-sm">Performance tracking starts after the first recommendation cycle.</div>
+                    </template>
+
+                    <template x-if="!loading.performance && performance">
+                        <div class="p-4">
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                <div>
+                                    <div class="text-xs text-txt-muted uppercase tracking-wide mb-1">Hit Rate</div>
+                                    <div class="text-xl font-bold font-mono" :class="performance.hit_rate >= 60 ? 'text-bull' : performance.hit_rate >= 40 ? 'text-warn' : 'text-bear'" x-text="performance.hit_rate ? performance.hit_rate.toFixed(1) + '%' : '-'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-xs text-txt-muted uppercase tracking-wide mb-1">Avg Return</div>
+                                    <div class="text-xl font-bold font-mono" :class="performance.avg_return >= 0 ? 'text-bull' : 'text-bear'" x-text="performance.avg_return ? (performance.avg_return >= 0 ? '+' : '') + performance.avg_return.toFixed(2) + '%' : '-'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-xs text-txt-muted uppercase tracking-wide mb-1">Total Recs</div>
+                                    <div class="text-xl font-bold font-mono" x-text="performance.total_recommendations || 0"></div>
+                                </div>
+                                <div>
+                                    <div class="text-xs text-txt-muted uppercase tracking-wide mb-1">Active Since</div>
+                                    <div class="text-xl font-bold font-mono text-txt-secondary" x-text="performance.active_since ? fmtDate(performance.active_since) : '-'"></div>
+                                </div>
+                            </div>
+
+                            <!-- Recommendation History -->
+                            <template x-if="performance.history && performance.history.length > 0">
+                                <div class="mt-6">
+                                    <h3 class="text-xs text-txt-muted uppercase tracking-wide mb-3">Recent Recommendations</h3>
+                                    <div class="overflow-x-auto">
+                                        <table class="w-full text-sm">
+                                            <thead>
+                                                <tr class="border-b border-border text-txt-muted text-xs uppercase tracking-wider">
+                                                    <th class="px-3 py-2 text-left font-medium">Date</th>
+                                                    <th class="px-3 py-2 text-left font-medium">Ticker</th>
+                                                    <th class="px-3 py-2 text-center font-medium">Signal</th>
+                                                    <th class="px-3 py-2 text-right font-medium">Return</th>
+                                                    <th class="px-3 py-2 text-center font-medium">Outcome</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <template x-for="(rec, idx) in performance.history" :key="idx">
+                                                    <tr class="border-b border-border/50 row-hover">
+                                                        <td class="px-3 py-2 text-xs text-txt-muted" x-text="fmtDate(rec.date)"></td>
+                                                        <td class="px-3 py-2 font-mono font-semibold" x-text="rec.ticker"></td>
+                                                        <td class="px-3 py-2 text-center">
+                                                            <span :class="rec.signal === 'BUY' ? 'text-bull bg-bull-dim' : 'text-bear bg-bear-dim'"
+                                                                  class="text-xs font-semibold px-2 py-0.5 rounded" x-text="rec.signal"></span>
+                                                        </td>
+                                                        <td class="px-3 py-2 text-right font-mono text-xs" :class="rec.return_pct >= 0 ? 'text-bull' : 'text-bear'"
+                                                            x-text="rec.return_pct != null ? (rec.return_pct >= 0 ? '+' : '') + rec.return_pct.toFixed(2) + '%' : 'Pending'"></td>
+                                                        <td class="px-3 py-2 text-center">
+                                                            <span x-show="rec.outcome === 'WIN'" class="text-xs font-semibold text-bull bg-bull-dim px-2 py-0.5 rounded">WIN</span>
+                                                            <span x-show="rec.outcome === 'LOSS'" class="text-xs font-semibold text-bear bg-bear-dim px-2 py-0.5 rounded">LOSS</span>
+                                                            <span x-show="!rec.outcome || rec.outcome === 'PENDING'" class="text-xs text-txt-muted">Pending</span>
+                                                        </td>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- ========== FOOTER ========== -->
+        <footer class="h-8 bg-bg-panel border-t border-border flex items-center justify-between px-4 md:px-6 text-[10px] text-txt-muted shrink-0">
+            <span>Market Intelligence Agent</span>
+            <span>Data refreshes every <span x-text="refreshInterval + 's'"></span></span>
+        </footer>
+    </div>
+
+    <!-- ==================== BRIEFING STYLES ==================== -->
+    <style>
+        .briefing-content h1, .briefing-content h2, .briefing-content h3 {
+            color: #e2e8f0; font-weight: 600; margin-top: 1.25em; margin-bottom: 0.5em;
+        }
+        .briefing-content h1 { font-size: 1.25rem; }
+        .briefing-content h2 { font-size: 1.1rem; }
+        .briefing-content h3 { font-size: 1rem; }
+        .briefing-content p { margin-bottom: 0.75em; }
+        .briefing-content ul, .briefing-content ol { padding-left: 1.5em; margin-bottom: 0.75em; }
+        .briefing-content li { margin-bottom: 0.25em; }
+        .briefing-content strong { color: #e2e8f0; font-weight: 600; }
+        .briefing-content code { background: #1e2530; padding: 0.15em 0.4em; border-radius: 4px; font-size: 0.85em; font-family: 'JetBrains Mono', monospace; }
+        .briefing-content a { color: #10b981; text-decoration: underline; text-underline-offset: 2px; }
+    </style>
+
+    <!-- ==================== APP LOGIC ==================== -->
+    <script>
+    const API_BASE = window.location.origin;
+
+    function mia() {
+        return {
+            // ---- State ----
+            ready: false,
+            refreshing: false,
+            lastRefresh: null,
+            refreshInterval: 60,
+            refreshTimer: null,
+            activeTab: 'dashboard',
+
+            tabs: [
+                { id: 'dashboard', label: 'Dashboard',  short: 'Dash',    icon: '▦' },
+                { id: 'whales',    label: 'Whale Tracker', short: 'Whales', icon: '◉' },
+                { id: 'insiders',  label: 'Insider Activity', short: 'Insiders', icon: '▲' },
+                { id: 'factors',   label: 'Factor Scores', short: 'Factors', icon: '●' },
+                { id: 'briefing',  label: 'AI Briefing', short: 'Brief',   icon: '◇' },
+            ],
+
+            loading: {
+                signals: true,
+                whales: true,
+                whaleConsensus: true,
+                insiders: true,
+                insiderClusters: true,
+                factors: true,
+                briefing: true,
+                performance: true,
+                analysis: false,
+            },
+
+            // Data
+            signals: [],
+            whaleHoldings: [],
+            whaleConsensus: [],
+            accumulationAlerts: [],
+            selectedFund: '',
+            funds: [
+                'Berkshire Hathaway',
+                'Bridgewater Associates',
+                'Citadel Advisors',
+                'DE Shaw',
+                'Millennium Management',
+                'Point72 Asset Management',
+                'Renaissance Technologies',
+                'Soros Fund Management',
+                'Third Point',
+                'Tiger Global',
+            ],
+            insiders: [],
+            insiderClusters: [],
+            factors: [],
+            factorTopOnly: false,
+            factorSort: { key: 'composite_score', asc: false },
+            briefing: null,
+            performance: null,
+            analysisTicker: '',
+            analysisResult: null,
+
+            // ---- Init ----
+            async init() {
+                // Small delay to show loading screen
+                await new Promise(r => setTimeout(r, 400));
+                this.ready = true;
+
+                // Load all data
+                await this.refreshAll();
+
+                // Auto-refresh on dashboard tab
+                this.startAutoRefresh();
+            },
+
+            // ---- Tab switching ----
+            switchTab(id) {
+                this.activeTab = id;
+                // Fetch tab-specific data if not loaded
+                if (id === 'whales' && this.whaleHoldings.length === 0 && !this.loading.whales) {
+                    this.fetchWhaleHoldings();
+                    this.fetchWhaleConsensus();
+                }
+                if (id === 'insiders' && this.insiders.length === 0 && !this.loading.insiders) {
+                    this.fetchInsiders();
+                    this.fetchInsiderClusters();
+                }
+                if (id === 'factors' && this.factors.length === 0 && !this.loading.factors) {
+                    this.fetchFactors();
+                }
+                if (id === 'briefing' && !this.briefing && !this.loading.briefing) {
+                    this.fetchBriefing();
+                    this.fetchPerformance();
+                }
+            },
+
+            // ---- Auto-refresh ----
+            startAutoRefresh() {
+                if (this.refreshTimer) clearInterval(this.refreshTimer);
+                this.refreshTimer = setInterval(() => {
+                    if (this.activeTab === 'dashboard') {
+                        this.fetchSignals();
+                    }
+                }, this.refreshInterval * 1000);
+            },
+
+            // ---- Refresh all ----
+            async refreshAll() {
+                this.refreshing = true;
+                await Promise.allSettled([
+                    this.fetchSignals(),
+                    this.fetchWhaleConsensus(),
+                    this.fetchWhaleHoldings(),
+                    this.fetchInsiders(),
+                    this.fetchInsiderClusters(),
+                    this.fetchFactors(),
+                    this.fetchBriefing(),
+                    this.fetchPerformance(),
+                ]);
+                this.lastRefresh = new Date();
+                this.refreshing = false;
+            },
+
+            // ---- API Fetchers ----
+            async fetchSignals() {
+                this.loading.signals = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/signals`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.signals = (Array.isArray(data) ? data : data.signals || data.data || [])
+                            .map(s => ({ ...s, _expanded: false }))
+                            .sort((a, b) => (b.composite_score || 0) - (a.composite_score || 0));
+                    } else {
+                        this.signals = [];
+                    }
+                } catch {
+                    this.signals = [];
+                }
+                this.loading.signals = false;
+            },
+
+            async fetchWhaleHoldings() {
+                this.loading.whales = true;
+                try {
+                    const params = this.selectedFund ? `?fund=${encodeURIComponent(this.selectedFund)}` : '';
+                    const res = await fetch(`${API_BASE}/api/whales${params}`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.whaleHoldings = Array.isArray(data) ? data : data.holdings || data.data || [];
+                        // Compute accumulation alerts
+                        this.accumulationAlerts = this.whaleHoldings.filter(h => h.action === 'INCREASED');
+                    } else {
+                        this.whaleHoldings = [];
+                        this.accumulationAlerts = [];
+                    }
+                } catch {
+                    this.whaleHoldings = [];
+                    this.accumulationAlerts = [];
+                }
+                this.loading.whales = false;
+            },
+
+            async fetchWhaleConsensus() {
+                this.loading.whaleConsensus = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/whales/consensus`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.whaleConsensus = Array.isArray(data) ? data : data.consensus || data.data || [];
+                    } else {
+                        this.whaleConsensus = [];
+                    }
+                } catch {
+                    this.whaleConsensus = [];
+                }
+                this.loading.whaleConsensus = false;
+            },
+
+            async fetchInsiders() {
+                this.loading.insiders = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/insiders`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.insiders = Array.isArray(data) ? data : data.transactions || data.data || [];
+                    } else {
+                        this.insiders = [];
+                    }
+                } catch {
+                    this.insiders = [];
+                }
+                this.loading.insiders = false;
+            },
+
+            async fetchInsiderClusters() {
+                this.loading.insiderClusters = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/insiders/clusters`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.insiderClusters = Array.isArray(data) ? data : data.clusters || data.data || [];
+                    } else {
+                        this.insiderClusters = [];
+                    }
+                } catch {
+                    this.insiderClusters = [];
+                }
+                this.loading.insiderClusters = false;
+            },
+
+            async fetchFactors() {
+                this.loading.factors = true;
+                try {
+                    const endpoint = this.factorTopOnly ? '/api/factors/top' : '/api/factors';
+                    const res = await fetch(`${API_BASE}${endpoint}`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.factors = Array.isArray(data) ? data : data.factors || data.data || [];
+                    } else {
+                        this.factors = [];
+                    }
+                } catch {
+                    this.factors = [];
+                }
+                this.loading.factors = false;
+            },
+
+            async fetchBriefing() {
+                this.loading.briefing = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/briefing/daily`);
+                    if (res.ok) {
+                        this.briefing = await res.json();
+                    } else {
+                        this.briefing = null;
+                    }
+                } catch {
+                    this.briefing = null;
+                }
+                this.loading.briefing = false;
+            },
+
+            async fetchPerformance() {
+                this.loading.performance = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/briefing/performance`);
+                    if (res.ok) {
+                        this.performance = await res.json();
+                    } else {
+                        this.performance = null;
+                    }
+                } catch {
+                    this.performance = null;
+                }
+                this.loading.performance = false;
+            },
+
+            async analyzeStock() {
+                if (!this.analysisTicker || this.loading.analysis) return;
+                const ticker = this.analysisTicker.toUpperCase().trim();
+                if (!ticker) return;
+
+                this.loading.analysis = true;
+                this.analysisResult = null;
+                try {
+                    const res = await fetch(`${API_BASE}/api/patterns/${ticker}`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.analysisResult = {
+                            ticker,
+                            signal: data.signal || data.signal_type || 'HOLD',
+                            reasoning: data.reasoning || data.ai_reasoning || data.summary || JSON.stringify(data, null, 2),
+                        };
+                    } else {
+                        this.analysisResult = {
+                            ticker,
+                            signal: 'N/A',
+                            reasoning: `Could not analyze ${ticker}. The API returned status ${res.status}. Make sure the ticker is in the tracked universe.`,
+                        };
+                    }
+                } catch (err) {
+                    this.analysisResult = {
+                        ticker,
+                        signal: 'N/A',
+                        reasoning: `Analysis failed: ${err.message}. Make sure the API is running.`,
+                    };
+                }
+                this.loading.analysis = false;
+            },
+
+            // ---- Factor Sorting ----
+            sortFactors(key) {
+                if (this.factorSort.key === key) {
+                    this.factorSort.asc = !this.factorSort.asc;
+                } else {
+                    this.factorSort.key = key;
+                    this.factorSort.asc = key === 'ticker';
+                }
+            },
+
+            get sortedFactors() {
+                const k = this.factorSort.key;
+                const dir = this.factorSort.asc ? 1 : -1;
+                return [...this.factors].sort((a, b) => {
+                    const va = a[k], vb = b[k];
+                    if (va == null && vb == null) return 0;
+                    if (va == null) return 1;
+                    if (vb == null) return -1;
+                    if (typeof va === 'string') return va.localeCompare(vb) * dir;
+                    return (va - vb) * dir;
+                });
+            },
+
+            // ---- Formatters ----
+            fmtScore(v) {
+                if (v == null || v === undefined) return '-';
+                return Number(v).toFixed(1);
+            },
+
+            fmtNum(v) {
+                if (v == null) return '-';
+                return Number(v).toLocaleString('en-US');
+            },
+
+            fmtUSD(v) {
+                if (v == null) return '-';
+                if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
+                if (v >= 1e6) return '$' + (v / 1e6).toFixed(1) + 'M';
+                if (v >= 1e3) return '$' + (v / 1e3).toFixed(0) + 'K';
+                return '$' + Number(v).toLocaleString('en-US');
+            },
+
+            fmtDate(d) {
+                if (!d) return '-';
+                const dt = new Date(d);
+                return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+            },
+
+            timeAgo(date) {
+                if (!date) return '';
+                const seconds = Math.floor((new Date() - date) / 1000);
+                if (seconds < 60) return 'just now';
+                const minutes = Math.floor(seconds / 60);
+                if (minutes < 60) return minutes + 'm ago';
+                const hours = Math.floor(minutes / 60);
+                return hours + 'h ago';
+            },
+
+            // ---- Style helpers ----
+            convictionClass(c) {
+                if (c === 'HIGH') return 'text-bull bg-bull-dim';
+                if (c === 'MEDIUM') return 'text-warn bg-warn-dim';
+                return 'text-txt-muted bg-bg-hover';
+            },
+
+            actionClass(a) {
+                const map = {
+                    'NEW': 'text-bull bg-bull-dim',
+                    'INCREASED': 'text-info bg-info-dim',
+                    'DECREASED': 'text-warn bg-warn-dim',
+                    'CLOSED': 'text-bear bg-bear-dim',
+                };
+                return map[a] || 'text-txt-muted bg-bg-hover';
+            },
+
+            strengthClass(v) {
+                if (v == null) return 'text-txt-muted bg-bg-hover';
+                if (v >= 0.7) return 'text-bull bg-bull-dim';
+                if (v >= 0.4) return 'text-warn bg-warn-dim';
+                return 'text-txt-muted bg-bg-hover';
+            },
+
+            strengthLabel(v) {
+                if (v == null) return '-';
+                if (v >= 0.7) return 'STRONG';
+                if (v >= 0.4) return 'MEDIUM';
+                return 'WEAK';
+            },
+
+            scoreColor(v) {
+                if (v == null) return 'text-txt-muted';
+                if (v >= 70) return 'text-bull';
+                if (v >= 40) return 'text-warn';
+                return 'text-txt-secondary';
+            },
+
+            quintileClass(q) {
+                const map = {
+                    5: 'text-bull bg-bull-dim',
+                    4: 'text-[#84cc16] bg-[rgba(132,204,22,0.12)]',
+                    3: 'text-txt-muted bg-bg-hover',
+                    2: 'text-warn bg-warn-dim',
+                    1: 'text-bear bg-bear-dim',
+                };
+                return map[q] || 'text-txt-muted bg-bg-hover';
+            },
+
+            renderBriefing(content) {
+                if (!content) return '<p class="text-txt-muted">No content available.</p>';
+                // Basic markdown-like rendering
+                return content
+                    // Headers
+                    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+                    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+                    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+                    // Bold
+                    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                    // Italic
+                    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+                    // Inline code
+                    .replace(/`(.+?)`/g, '<code>$1</code>')
+                    // Unordered lists
+                    .replace(/^[-*] (.+)$/gm, '<li>$1</li>')
+                    // Wrap consecutive <li> in <ul>
+                    .replace(/((?:<li>.*<\/li>\n?)+)/g, '<ul>$1</ul>')
+                    // Paragraphs (double newline)
+                    .replace(/\n\n/g, '</p><p>')
+                    // Single newlines within paragraphs
+                    .replace(/\n/g, '<br>')
+                    // Wrap in paragraph
+                    .replace(/^(.+)/, '<p>$1</p>');
+            },
+        };
+    }
+    </script>
+</body>
+</html>
