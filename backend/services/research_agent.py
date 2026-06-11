@@ -144,6 +144,10 @@ class _AIProvider:
             return ""
 
     async def _call_groq(self, system_prompt: str, user_prompt: str) -> str:
+        MAX_PROMPT_CHARS = 24_000
+        if len(user_prompt) > MAX_PROMPT_CHARS:
+            user_prompt = user_prompt[:MAX_PROMPT_CHARS] + "\n\n[DATA TRUNCATED — analyze what's provided above]"
+            logger.warning("Groq prompt truncated from %d to %d chars", len(user_prompt), MAX_PROMPT_CHARS)
         try:
             response = await self._groq_client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
@@ -716,11 +720,17 @@ class ResearchAgent:
         if not self._ai.available:
             return {}
 
+        def _compact_json(data: dict, max_chars: int = 5000) -> str:
+            raw = json.dumps(data, default=str, separators=(",", ":"))
+            if len(raw) <= max_chars:
+                return raw
+            return raw[:max_chars] + "..."
+
         kwargs = {
-            "whale_data": json.dumps(whale_data, indent=2, default=str),
-            "insider_data": json.dumps(insider_data, indent=2, default=str),
-            "factor_data": json.dumps(factor_data, indent=2, default=str),
-            "pattern_data": json.dumps(pattern_data, indent=2, default=str),
+            "whale_data": _compact_json(whale_data),
+            "insider_data": _compact_json(insider_data),
+            "factor_data": _compact_json(factor_data),
+            "pattern_data": _compact_json(pattern_data),
         }
         if extra_kwargs:
             kwargs.update(extra_kwargs)
